@@ -75,8 +75,14 @@ async function refreshHome(){
  <label>Кран<select id="filterCrane"><option value="">Все краны</option>${TO1_CRANES.map((v,i)=>`<option value="${i}">${esc(v)}</option>`).join('')}</select></label>
  <label>Дата<input id="filterDate" type="date"></label>
  <label>Инвентарный номер<input id="filterNumber" type="search" placeholder="Поиск по номеру"></label></div></details>
- <div class="journal-columns"><div><h3 class="group-title">Черновики</h3><div id="drafts" class="report-list"></div></div>
- <div><h3 class="group-title">Завершённые</h3><div id="completed" class="report-list"></div></div></div></section>
+ <div class="controls"><button type="button" class="secondary" id="open-drafts" aria-haspopup="dialog">Незавершённые ТО</button></div>
+ <h3 class="group-title">Завершённые</h3><div id="completed" class="report-list"></div>
+ </section>
+ <dialog id="drafts-dialog" aria-labelledby="drafts-heading">
+ <h2 id="drafts-heading">Черновики</h2>
+ <button type="button" class="secondary" id="close-drafts" autofocus>Закрыть</button>
+ <div id="drafts" class="report-list"></div>
+ </dialog>
  <section class="utility-panel"><h2 class="group-title">Резервные копии</h2><div class="inset-list utility-list">
  <button id="backup-export" class="secondary">Скачать резервную копию</button>
  <label class="button secondary">Проверить и восстановить копию<input id="backup-import" type="file" accept=".json,application/json" hidden></label>
@@ -94,6 +100,8 @@ async function refreshHome(){
   const r=blank(Number(button.dataset.newCrane));
   current=await TO1Store.put(r);mutation++;msg('Новый черновик сохранён');go(0);
  }));
+ $('open-drafts').onclick=()=>$('drafts-dialog').showModal();
+ $('close-drafts').onclick=()=>$('drafts-dialog').close();
  $('backup-export').onclick=()=>run(()=>exportBackup());
  $('backup-import').onchange=e=>{const f=e.target.files?.[0];e.target.value='';if(f)void run(()=>inspectBackup(f));};
  $('backup-rollback').onclick=()=>run(async()=>{
@@ -111,7 +119,9 @@ function listCards(){
  }
  app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>run(async()=>{
   current=await TO1Store.get(b.dataset.open);if(!current)throw Error('Отчёт не найден');
-  pending=false;storageBanner(null);mutation++;step=current.state==='completed'?9:0;render();
+  pending=false;storageBanner(null);mutation++;step=current.state==='completed'?9:0;
+  if($('drafts-dialog').open)$('drafts-dialog').close();
+  render();
  }));
 }
 async function run(fn, {flush=false}={}){
