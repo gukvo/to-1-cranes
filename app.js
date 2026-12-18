@@ -26,7 +26,7 @@ function storageBanner(err){
   msg('Не сохранено');
  }
 }
-function lockUI(on){app.querySelectorAll('button, input[type=file]').forEach(el=>el.disabled=on)}
+function lockUI(on){app.querySelectorAll('button, input, select, textarea').forEach(el=>el.disabled=on)}
 function mark(){
  if(!current||current.state!=='draft')return;
  current.updatedAt=now(); mutation+=1;pending=true; msg(storageError?'Не сохранено':'Сохранение…');
@@ -39,7 +39,7 @@ function drain(){
  queue=(async()=>{
   while(pending&&current===owner){
    pending=false;
-   const snap=structuredClone(owner);
+   const snap=TO1Store.snapshot(owner);
    try{
     const saved=await TO1Store.put(snap);
     for(const k of ['_version','_generation']) if(saved[k]!==undefined)owner[k]=saved[k];
@@ -104,10 +104,13 @@ function listCards(){
   pending=false;storageBanner(null);mutation++;step=current.state==='completed'?9:0;render();
  }));
 }
-async function run(fn){
+async function run(fn, {flush=false}={}){
  if(actionBusy||fileBusy)return;
  actionBusy=true;lockUI(true);
- try{await fn()}catch(e){msg(e.message||'Операция не выполнена');}
+ try{
+  if(flush&&(storageError||!await drain()))return;
+  await fn();
+ }catch(e){msg(e.message||'Операция не выполнена');}
  finally{actionBusy=false;lockUI(false);}
 }
 function field(k,label){return `<label for="field-${k}">${label}<input id="field-${k}" name="${k}" type="${k==='date'?'date':'text'}" value="${esc(current.fields[k])}" autocomplete="off"></label>`}
@@ -132,7 +135,7 @@ function render(){
  app.innerHTML=`<section class="panel"><div class="controls"><button id="home" class="secondary">Все отчёты</button></div>
  <h1 id="report-title">${esc(title)}</h1><p class="subtle">${complete?'Завершён · ':'Черновик · '}${esc(r.fields.number||'Без номера')} · ревизия ${r.revision}</p>
  ${!complete?`<small>Шаг ${step+1} из 10</small><progress max="10" value="${step+1}"></progress>`:''}</section><section class="panel" id="body-panel"></section>`;
- $('home').onclick=async()=>{if(await readyToLeave())await run(refreshHome)};
+ $('home').onclick=()=>void run(refreshHome,{flush:true});
  const box=$('body-panel');
  if(complete){
   box.innerHTML=`<h2>Завершённый отчёт</h2><p>${esc(fmt(r.fields.date))} · Инв. ${esc(r.fields.number)} · ${esc(r.fields.area)}</p>
@@ -177,21 +180,18 @@ function render(){
   <p class="subtle">До завершения PDF будет помечен «ЧЕРНОВИК».</p>${pdfControls()}`;
   $('result').oninput=e=>{r.result=e.target.value;invalidate();mark();showSignatures();updateMissing()};
   showSignatures();updateMissing();bindPDF();
-  $('finalize').onclick=async()=>{
-   if(!await readyToLeave())return;
-   await run(async()=>{
+  $('finalize').onclick=()=>void run(async()=>{
     const missing=results();
     if(missing.length){updateMissing();$('missing').scrollIntoView({block:'center'});msg('Заполните обязательные поля из списка');return;}
-    const snap={...structuredClone(r),state:'completed',updatedAt:now()};
+    const snap={...TO1Store.snapshot(r),state:'completed',updatedAt:now()};
     try{current=await TO1Store.put(snap);}
     catch(e){storageBanner(e);return;}
     mutation++;msg('Завершённый отчёт сохранён');render();
-   });
-  };
+  },{flush:true});
  }
  box.insertAdjacentHTML('beforeend',`<div class="controls"><button id="back" class="secondary">${step?'Назад':'К журналу'}</button>${step<9?'<button id="next">Далее</button>':''}</div>`);
- $('back').onclick=async()=>{if(await readyToLeave()){if(step)go(step-1);else await run(refreshHome)}};
- if($('next'))$('next').onclick=async()=>{if(await readyToLeave())go(step+1)};
+ $('back').onclick=()=>void run(async()=>{if(step)go(step-1);else await refreshHome()},{flush:true});
+ if($('next'))$('next').onclick=()=>void run(()=>go(step+1),{flush:true});
 }
 function showSignatures(){
  const zone=$('signature-controls');if(!zone)return;
@@ -216,9 +216,9 @@ async function photoBlob(file){
 function canvasBlob(c,type,quality){return new Promise((resolve,reject)=>c.toBlob(b=>b?resolve(b):reject(Error('Не удалось сохранить изображение')),type,quality))}
 async function addPhotos(op,files){
  if(!current||storageError||fileBusy||actionBusy)return;
- if(!await drain())return;
  fileBusy=true;lockUI(true);
  try{
+  if(!await drain())return;
   const failures=[];let saved=0;
   for(const [i,file] of files.entries()){
    let blob;msg(`Фото: обработка ${i+1}/${files.length}, записано ${saved}`);
@@ -291,7 +291,6 @@ function resetPDF(){
 }
 async function preparePDF(mode){
  if(actionBusy||fileBusy||!current)return;
- if(!await readyToLeave())return;
  await run(async()=>{
   const r=current,name=filename(r), key=r.id+'|'+mutation+'|'+r.state;
   if(r.state==='completed'&&results().length)throw Error('В завершённом отчёте не хватает обязательных полей. Создайте новую ревизию.');
@@ -313,7 +312,7 @@ async function preparePDF(mode){
   if(!$('pdf-dialog').open)return;
   $('pdf-status').textContent=mode==='share'?'PDF готов. Нажмите «Отправить PDF» или скачайте файл.':'В предпросмотре открыт тот же файл, который скачивается.';
   msg('PDF готов: '+name);
- });
+ },{flush:true});
 }
 async function sharePDF(blob,name){
  const b=$('share-now'); if(b.disabled)return;b.disabled=true;
@@ -347,14 +346,37 @@ async function inspectBackup(file){
   msg('Резервная копия прошла проверку');$('backup-dialog').showModal();
  }catch(e){backupPreview=null;msg('Копия отклонена, журнал не изменён: '+e.message);}
 }
-$('cancel-backup').onclick=()=>{$('backup-dialog').close();backupPreview=null};
-$('apply-backup').onclick=async()=>{
- if(!backupPreview||$('apply-backup').disabled)return;
- $('apply-backup').disabled=true;$('cancel-backup').disabled=true;
- try{
-  await TO1Store.restore(backupPreview);backupPreview=null;$('backup-dialog').close();await refreshHome();msg('Копия восстановлена. Доступен откат.');
- }catch(e){msg('Восстановление не выполнено: '+e.message);alert('Восстановление не выполнено. Журнал не изменён.');}
- finally{$('apply-backup').disabled=false;$('cancel-backup').disabled=false;}
+const backupDialog=$('backup-dialog');
+let backupRestoring=false;
+backupDialog.addEventListener('cancel',e=>{if(backupRestoring)e.preventDefault()});
+backupDialog.addEventListener('close',()=>{if(!backupRestoring)backupPreview=null});
+$('cancel-backup').onclick=()=>{
+ if(backupRestoring)return;
+ backupPreview=null;backupDialog.close();
+};
+$('apply-backup').onclick=()=>{
+ if(!backupPreview||backupRestoring||actionBusy||fileBusy)return;
+ const preview=backupPreview, apply=$('apply-backup'), cancel=$('cancel-backup'), label=apply.textContent;
+ backupRestoring=true;apply.disabled=cancel.disabled=true;apply.textContent='Восстановление…';
+ void run(async()=>{
+  // Hold the main journal lock until the backup commits and its view refreshes.
+  // Escape must not silently detach the modal during this interval.
+  try{await TO1Store.restore(preview);}
+  catch(e){msg('Восстановление не выполнено: '+e.message);alert('Восстановление не выполнено. Журнал не изменён.');return;}
+  backupPreview=null;
+  try{await refreshHome();msg('Копия восстановлена. Доступен откат.');}
+  catch(e){
+   // Never keep showing the previous generation if the storage operation
+   // committed but the UI couldn't read the newly active generation.
+   const hint=document.createElement('p'), retry=document.createElement('button');
+   hint.textContent='Копия восстановлена, но журнал не обновился. Откройте его заново.';
+   retry.textContent='Заново открыть журнал';
+   retry.onclick=()=>location.reload();
+   app.replaceChildren(hint,retry);
+   msg(hint.textContent);
+  }
+  finally{backupDialog.close();}
+ }).finally(()=>{backupRestoring=false;apply.disabled=cancel.disabled=false;apply.textContent=label;});
 };
 $('retry-save').onclick=async()=>{
  if(!current)return;
@@ -370,13 +392,21 @@ $('rescue-backup').onclick=async()=>{
 async function service(){
  if(!('serviceWorker' in navigator)){$('offline-state').textContent='В этом браузере нет офлайн‑режима';return}
  const status=$('offline-state'),button=$('apply-update');
+ let healthCheck=0;
  function syncStatus(){
+  const seq=++healthCheck;
   if(!swReg)return;
   if(!navigator.serviceWorker.controller){status.textContent='Подготовка офлайн‑режима…';return}
-  // Ask the active worker rather than assuming that an older v3 worker cached v4.
   const c=new MessageChannel();
-  const timer=setTimeout(()=>{c.port1.close();status.textContent='Готовность офлайн‑режима ещё не подтверждена';},2500);
-  c.port1.onmessage=e=>{clearTimeout(timer);c.port1.close();status.textContent=e.data?.cache?.startsWith('to1-v4-')?'Приложение готово к работе без интернета':'Готовность офлайн‑режима ещё не подтверждена'};
+  const pendingText='Готовность офлайн‑режима ещё не подтверждена';
+  const show=t=>{if(seq===healthCheck)status.textContent=t};
+  const timer=setTimeout(()=>{c.port1.close();show(pendingText)},2500);
+  c.port1.onmessage=e=>{
+   clearTimeout(timer);c.port1.close();
+   if(e.data?.ready===true)show('Приложение готово к работе без интернета');
+   else if(e.data?.missing>0)show('Офлайн‑кэш неполон. Не начинайте ТО без связи; подключитесь к сети и проверьте обновление.');
+   else show(pendingText);
+  };
   navigator.serviceWorker.controller.postMessage('TO1_OFFLINE_STATE',[c.port2]);
  }
  try{
@@ -394,8 +424,10 @@ async function service(){
    if(!swReg.waiting){button.hidden=true;return;}
    reloadRequested=true;button.disabled=true;swReg.waiting.postMessage('TO1_ACTIVATE_UPDATE');
   };
-  addEventListener('online',()=>void swReg.update().catch(()=>{}));
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&navigator.onLine)void swReg.update().catch(()=>{});});
+  addEventListener('online',()=>{syncStatus();void swReg.update().catch(()=>{})});
+  addEventListener('offline',syncStatus);
+  addEventListener('pageshow',syncStatus);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){syncStatus();if(navigator.onLine)void swReg.update().catch(()=>{});}});
   syncStatus();
  }catch{status.textContent='Офлайн‑режим не подготовлен. Откройте приложение онлайн ещё раз.'}
 }
