@@ -6,6 +6,7 @@ const FIELDS = ['number','area','date','surname1','name1','patronymic1','surname
 const COMPLETE_RESULTS = new Set(['Выполнено, без замечаний','Выявлены замечания','Не выполнено','Не применимо']);
 const MAX_BACKUP = 128 * 1024 * 1024, MAX_IMAGE = 16 * 1024 * 1024, MAX_PIXELS = 16_000_000;
 const LIMIT_TEXT = 1_000_000, tokens = new WeakMap();
+const blobDigests = new WeakMap(), decodedBlobs = new WeakMap();
 const gen = () => (globalThis.crypto?.randomUUID?.() || 'gen-' + Date.now() + '-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), x=>x.toString(16)).join(''));
 const fail = (m, n='DataError') => new DOMException(m,n);
 const req = r => new Promise((yes,no) => {r.onsuccess=()=>yes(r.result);r.onerror=()=>no(r.error)});
@@ -87,16 +88,17 @@ function split(r,g,v){
   });
   return [record,attachments];
 }
-function write(s,r,g,v,old){
+function write(s,r,g,v,old,hashes){
   const [record,attachments]=split(r,g,v);
+  if(hashes)record.attachmentHashes=hashes;
   const prev=new Set();
   if(old){
     for(const id of old.signatures)if(id)prev.add(id);
     for(const it of old.items)for(const p of it.photos)prev.add(p.key);
   }
   for(const a of attachments){
-    // Photo IDs are immutable; each replacement receives a new ID.
-    if(!prev.has(a.key)||a.key[0]==='s') s.a.put(a,[g,r.id,a.key]);
+    // A reused ID can carry a different immutable Blob. Don't acknowledge stale bytes.
+    if(!prev.has(a.key)||!hashes||hashes[a.key]!==old?.attachmentHashes?.[a.key]) s.a.put(a,[g,r.id,a.key]);
     prev.delete(a.key);
   }
   for(const key of prev)s.a.delete([g,r.id,key]);
@@ -123,20 +125,40 @@ async function get(id){
     return r?join(r,a,epoch):null;
   });
 }
+// Clone editable values, but share immutable Blob objects (also reuses their verification).
+function snapshot(r){
+  return {...plain(r),_version:r._version,_generation:r._generation};
+}
+function verifyVersion(st,old,expected,oldEpoch){
+  if((oldEpoch!==undefined&&oldEpoch!==st.epoch)||(old&&old.version!==expected)||(!old&&expected!==undefined))
+    throw fail('Отчёт изменился в другой вкладке или был восстановлен. Откройте его заново, чтобы не перезаписать сохранённые данные.','ConflictError');
+  if(old?.state==='completed')throw fail('Завершённый отчёт нельзя изменить. Создайте новую ревизию.','NoModificationAllowedError');
+}
 async function put(r){
   if(!isObj(r?.fields))throw fail('Некорректные поля отчёта.');
   const material={...r,fields:Object.fromEntries(FIELDS.map(k=>[k,r.fields[k]??'']))};
   check(material);
-  const snapshot=plain(material),expected=r._version, oldEpoch=r._generation;
-  if(snapshot.state==='completed')for(const sig of snapshot.signatures)await decode(sig);
-  const [v,epoch]=await tx('readwrite',async s=>{
-    const st=await req(s.m.get('state')), old=await req(s.r.get([st.active,r.id]));
-    if((oldEpoch!==undefined&&oldEpoch!==st.epoch)||(old&&old.version!==expected)||(!old&&expected!==undefined))
-      throw fail('Отчёт изменился в другой вкладке или был восстановлен. Откройте его заново, чтобы не перезаписать сохранённые данные.','ConflictError');
-    if(old?.state==='completed')throw fail('Завершённый отчёт нельзя изменить. Создайте новую ревизию.','NoModificationAllowedError');
-    const next=(old?.version||0)+1;write(s,snapshot,st.active,next,old);return [next,st.epoch];
+  const candidate=plain(material), expected=r._version, oldEpoch=r._generation;
+  const baseline=await tx('readonly',async s=>{
+    const st=await req(s.m.get('state')),old=await req(s.r.get([st.active,candidate.id]));
+    verifyVersion(st,old,expected,oldEpoch);
+    return {epoch:st.epoch,hashes:old?.attachmentHashes};
   });
-  r.fields={...snapshot.fields};r._version=v;r._generation=epoch;return r;
+  const [,attachments]=split(candidate,'',0),hashes={};
+  for(const a of attachments){
+    const checksum=a.blob.type+':'+await digest(a.blob);
+    if(checksum!==baseline.hashes?.[a.key])await decode(a.blob);
+    hashes[a.key]=checksum;
+  }
+  const [v,epoch]=await tx('readwrite',async s=>{
+    const st=await req(s.m.get('state')),old=await req(s.r.get([st.active,candidate.id]));
+    verifyVersion(st,old,expected,baseline.epoch);
+    const next=(old?.version||0)+1;write(s,candidate,st.active,next,old,hashes);return [next,st.epoch];
+  });
+  // Existing callers can keep the same draft object, but concurrent edits must not
+  // receive fields from the earlier snapshot or version tags belonging to a different ID.
+  if(r.id===candidate.id){r._version=v;r._generation=epoch;}
+  return {...candidate,_version:v,_generation:epoch};
 }
 function fromBase64(type,b64){
   if(!allowedImage(type)||typeof b64!=='string'||b64.length>Math.ceil(MAX_IMAGE/3)*4||!b64.length||b64.length%4||
@@ -172,7 +194,11 @@ function dimensions(b,type){
   }
   throw fail('Не найдены размеры JPEG.');
 }
-async function decode(blob){
+function decode(blob){
+  if(!decodedBlobs.has(blob))decodedBlobs.set(blob,decodeBytes(blob).catch(e=>{decodedBlobs.delete(blob);throw e}));
+  return decodedBlobs.get(blob);
+}
+async function decodeBytes(blob){
   checkBlob(blob,'photo');const bytes=new Uint8Array(await blob.arrayBuffer());
   const [w,h]=dimensions(bytes,blob.type);
   if(!w||!h||w>10000||h>10000||w*h>MAX_PIXELS)throw fail('Изображение превышает допустимые размеры.');
@@ -229,7 +255,10 @@ async function init(){
   });
 }
 const hex=bytes=>Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
-async function digest(b){return hex(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))}
+function digest(b){
+  if(!blobDigests.has(b))blobDigests.set(b,Promise.resolve().then(async()=>hex(await crypto.subtle.digest('SHA-256',await b.arrayBuffer()))).catch(e=>{blobDigests.delete(b);throw e}));
+  return blobDigests.get(b);
+}
 async function digestText(x){return hex(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(x)))}
 function metadataOnly(raw){
   const r=plain(raw);
@@ -241,7 +270,11 @@ function metadataOnly(raw){
 function toBase64(blob){
   return new Promise((yes,no)=>{const r=new FileReader();r.onload=()=>yes(String(r.result).split(',')[1]);r.onerror=()=>no(r.error);r.readAsDataURL(blob)});
 }
-async function encode(b){return b?{type:b.type,sha256:await digest(b),bytes:b.size,base64:await toBase64(b)}:null}
+async function encode(b){
+  if(!b)return null;
+  await decode(b);
+  return {type:b.type,sha256:await digest(b),bytes:b.size,base64:await toBase64(b)};
+}
 async function importBlob(x,kind){
   if(!isObj(x)||!Number.isSafeInteger(x.bytes)||!(/^[\da-f]{64}$/.test(x.sha256||'')))throw fail('Нет контрольной суммы вложения.');
   const b=fromBase64(x.type,x.base64);checkBlob(b,kind);
@@ -341,5 +374,5 @@ async function rollback(){
     s.m.put({...st,active:st.previous,previous:st.active,epoch:st.epoch+1},'state');return true;
   });
 }
-window.TO1Store=Object.freeze({init,list,get,put,exportBackup,inspectBackup,restore,rollback});
+window.TO1Store=Object.freeze({init,list,get,put,snapshot,exportBackup,inspectBackup,restore,rollback});
 })();
