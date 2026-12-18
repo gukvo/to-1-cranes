@@ -173,7 +173,7 @@ function render(){
   box.innerHTML=`<h2>${step}. ${esc(TO1_TASKS[op])}</h2>
   <label>Результат<select id="op-status">${STATUSES.map(s=>`<option ${s===item.status?'selected':''} value="${esc(s)}">${esc(s||'Выберите результат')}</option>`).join('')}</select></label>
   <label>Замечания<textarea id="op-note">${esc(item.note)}</textarea></label>
-  <div class="controls"><label class="button">Сделать фото<input id="camera-input" type="file" accept="image/*" capture="environment" hidden></label><label class="button secondary">Из галереи<input id="photos-input" type="file" accept="image/*" multiple hidden></label></div>
+  <div class="controls"><label class="button photo-picker">Снять фото<input id="camera-input" type="file" accept="image/*" capture="environment"></label><label class="button secondary photo-picker">Из галереи<input id="photos-input" type="file" accept="image/*" multiple></label></div>
   <p class="subtle" id="photos-count">Фото: ${item.photos.length}</p><div class="photo-grid">${item.photos.map((p,i)=>`<figure><img alt="Фото № ${i+1}" loading="lazy" src="${objURL(p.blob)}"><button data-delete-photo="${esc(p.id)}" class="secondary">Удалить фото</button></figure>`).join('')}</div>`;
   $('op-status').onchange=e=>{item.status=e.target.value;invalidate();mark()};
   $('op-note').oninput=e=>{item.note=e.target.value;invalidate();mark()};
