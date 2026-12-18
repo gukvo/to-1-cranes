@@ -173,11 +173,17 @@ function render(){
   box.innerHTML=`<h2>${step}. ${esc(TO1_TASKS[op])}</h2>
   <label>Результат<select id="op-status">${STATUSES.map(s=>`<option ${s===item.status?'selected':''} value="${esc(s)}">${esc(s||'Выберите результат')}</option>`).join('')}</select></label>
   <label>Замечания<textarea id="op-note">${esc(item.note)}</textarea></label>
-  <div class="controls"><label class="button photo-picker">Снять фото<input id="camera-input" type="file" accept="image/*" capture="environment"></label><label class="button secondary photo-picker">Из галереи<input id="photos-input" type="file" accept="image/*" multiple></label></div>
+  <div class="controls">${nativeCameraControl()}<label class="button secondary photo-picker">${usesNativeCamera(navigator)?"Из галереи":"Выбрать файл"}<input id="photos-input" type="file" accept="image/*" multiple></label></div>
   <p class="subtle" id="photos-count">Фото: ${item.photos.length}</p><div class="photo-grid">${item.photos.map((p,i)=>`<figure><img alt="Фото № ${i+1}" loading="lazy" src="${objURL(p.blob)}"><button data-delete-photo="${esc(p.id)}" class="secondary">Удалить фото</button></figure>`).join('')}</div>`;
   $('op-status').onchange=e=>{item.status=e.target.value;invalidate();mark()};
   $('op-note').oninput=e=>{item.note=e.target.value;invalidate();mark()};
-  for(const name of ['camera-input','photos-input'])$(name).onchange=e=>{const files=[...e.target.files];e.target.value='';if(files.length)void addPhotos(op,files)};
+  for(const name of ['camera-input','photos-input']){
+   const input=$(name);if(input)input.onchange=()=>{
+    const files=Array.from(input.files||[]);input.value='';
+    if(files.length&&current===r&&step===op+1)void addPhotos(op,files);
+   };
+  }
+  if($('webcam-open'))$('webcam-open').onclick=()=>void openWebcam(r,op);
   box.querySelectorAll('[data-delete-photo]').forEach(b=>b.onclick=()=>{
    if(fileBusy||actionBusy)return;
    const i=item.photos.findIndex(p=>p.id===b.dataset.deletePhoto);
@@ -213,6 +219,80 @@ function showSignatures(){
   current.signatures[Number(b.dataset.clearSign)]=null;mark();render();
  });
 }
+function usesNativeCamera(n){
+ const ua=n.userAgent||'';
+ return n.userAgentData?.mobile===true||/Android|iPhone|iPad|iPod/i.test(ua)||(/Macintosh/i.test(ua)&&n.maxTouchPoints>1);
+}
+function nativeCameraControl(){
+ return usesNativeCamera(navigator)
+  ? '<label class="button photo-picker">Снять фото<input id="camera-input" type="file" accept="image/*" capture="environment"></label>'
+  : '<button id="webcam-open" type="button">Снять фото</button>';
+}
+const webcamDialog=$('webcam-dialog'), webcamVideo=$('webcam-video');
+const webcamShot=$('webcam-shot'), webcamStatus=$('webcam-status');
+let webcamSession=null;
+function stopWebcamStream(stream){for(const track of stream?.getTracks()||[])track.stop();}
+function stopWebcam(){
+ const session=webcamSession;webcamSession=null;
+ stopWebcamStream(session?.stream);
+ webcamVideo.srcObject=null;webcamVideo.hidden=true;webcamShot.disabled=true;
+}
+function closeWebcam(){stopWebcam();if(webcamDialog.open)webcamDialog.close();}
+webcamDialog.addEventListener('cancel',e=>{e.preventDefault();closeWebcam();});
+webcamDialog.addEventListener('close',()=>{if(!webcamDialog.open)stopWebcam();});
+$('webcam-close').onclick=closeWebcam;
+addEventListener('pagehide',closeWebcam);
+async function openWebcam(report,op){
+ if(webcamDialog.open||fileBusy||actionBusy||storageError||current!==report)return;
+ const session={report,op,stream:null};webcamSession=session;
+ webcamVideo.hidden=true;webcamShot.disabled=true;
+ webcamStatus.textContent='Разрешите браузеру использовать камеру.';
+ webcamDialog.showModal();
+ try{
+  if(!navigator.mediaDevices?.getUserMedia)throw Error('Unsupported');
+  const stream=await navigator.mediaDevices.getUserMedia({video:true,audio:false});
+  if(webcamSession!==session||!webcamDialog.open){stopWebcamStream(stream);return;}
+  session.stream=stream;
+  const track=stream.getVideoTracks()[0];
+  if(!track||track.readyState!=='live')throw Error('NoVideoTrack');
+  track.addEventListener('ended',()=>{
+   if(webcamSession!==session)return;
+   stopWebcam();webcamStatus.textContent='Камера отключилась. Закройте окно и попробуйте снова или выберите файл.';
+  },{once:true});
+  webcamVideo.srcObject=stream;webcamVideo.hidden=false;
+  await webcamVideo.play();
+  if(webcamSession!==session||!webcamDialog.open)return;
+  webcamShot.disabled=false;
+  webcamStatus.textContent='Камера включена.';
+ }catch(error){
+  if(webcamSession!==session||!webcamDialog.open)return;
+  stopWebcam();
+  webcamStatus.textContent=(error.name==='NotAllowedError'?'Нет разрешения на камеру.':error.name==='NotFoundError'?'Камера не найдена.':'Не удалось включить камеру.')+' Закройте окно и выберите фото из файла.';
+ }
+}
+webcamShot.onclick=async()=>{
+ const session=webcamSession;
+ if(!session?.stream||!webcamDialog.open||webcamShot.disabled)return;
+ if(!webcamVideo.videoWidth||!webcamVideo.videoHeight||webcamVideo.readyState<2){
+  webcamStatus.textContent='Кадр ещё не готов. Попробуйте снова.';return;
+ }
+ webcamShot.disabled=true;
+ const frame=document.createElement('canvas');
+ const scale=Math.min(1,1600/Math.max(webcamVideo.videoWidth,webcamVideo.videoHeight));
+ frame.width=Math.max(1,Math.round(webcamVideo.videoWidth*scale));
+ frame.height=Math.max(1,Math.round(webcamVideo.videoHeight*scale));
+ try{
+  frame.getContext('2d',{alpha:false}).drawImage(webcamVideo,0,0,frame.width,frame.height);
+  const blob=await canvasBlob(frame,'image/jpeg',.92);
+  if(webcamSession!==session||!webcamDialog.open)return;
+  closeWebcam();
+  if(current===session.report&&step===session.op+1)await addPhotos(session.op,[new File([blob],'Камера.jpg',{type:'image/jpeg'})]);
+ }catch{
+  if(webcamSession===session&&webcamDialog.open){
+   webcamShot.disabled=false;webcamStatus.textContent='Не удалось сделать снимок. Попробуйте ещё раз.';
+  }
+ }
+};
 async function photoBlob(file){
  const im=new Image(),url=URL.createObjectURL(file);
  try{
