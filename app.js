@@ -57,34 +57,32 @@ function blank(crane){return {id:id(),crane,state:'draft',createdAt:now(),update
 async function refreshHome(){
  clearURLs();current=null;pending=false;storageBanner(null);step=0;
  journal=await TO1Store.list();
- const active=journal.filter(r=>r.state==='draft').length;
- app.innerHTML=`<section class="hero" aria-labelledby="home-title">
- <svg class="hero-drawing" viewBox="0 0 340 180" fill="none" aria-hidden="true">
-  <path d="M35 27h275M35 19v16m275-16v16M48 54h248M49 51v23m246-23v23M48 74h248M76 56l22 17 21-17 22 17 21-17 22 17 21-17 22 17 21-17 22 17m-112 1h40v13h-40zM179 87v48m0 0c11 0 14 12 6 17-8 5-16-2-16-9" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
-  <path d="M46 101h85m68 0h95M58 116h48m121 0h56M74 130v19m188-19v19M61 149h25m162 0h26" stroke="currentColor" stroke-width=".65" stroke-dasharray="4 4"/>
-  <circle cx="179" cy="135" r="2.8" fill="currentColor"/><circle cx="49" cy="54" r="2.5" fill="currentColor"/><circle cx="296" cy="54" r="2.5" fill="currentColor"/>
- </svg>
- <div class="kicker"><span class="kicker-rule"></span> ТЕХНИЧЕСКОЕ ОБСЛУЖИВАНИЕ</div>
- <h1 id="home-title">Журнал ТО‑1</h1>
- <p>Осмотр крана, фото, подписи и отчёт PDF.</p>
- <div class="hero-metrics"><span><b>${TO1_CRANES.length}</b> кранов в журнале</span><span><b>${active}</b> в работе</span></div>
- </section>
- <section class="panel new-panel"><div class="section-label"><span class="tag-number">01</span> РАБОЧАЯ КАРТА</div><h2>Новое ТО</h2>
- <div class="control-grid"><label>Кран<select id="newCrane">${TO1_CRANES.map((v,i)=>`<option value="${i}">${esc(v)}</option>`).join('')}</select></label>
- <button id="newReport" class="accent"><span>Начать новое ТО</span><span aria-hidden="true">→</span></button></div>
- <p class="subtle">Каждое ТО сохраняется отдельно. Старые отчёты останутся в журнале.</p></section>
- <section class="panel journal-panel"><div class="section-label"><span class="tag-number">02</span> ИСТОРИЯ РАБОТ</div><h2>Журнал ТО</h2><div class="control-grid filters">
+ app.innerHTML=`<section class="crane-section" aria-labelledby="home-title">
+ <h1 id="home-title">Краны</h1>
+ <h2 class="group-title">Новое ТО</h2>
+ <div class="inset-list">
+ ${TO1_CRANES.map((value,i)=>{
+   const [model,area]=value.split(' — ');
+   return `<button type="button" class="list-row" data-new-crane="${i}">
+     <span class="row-title">${esc(model)}</span>
+     <span class="row-value">${esc(area)}</span>
+     <span class="chevron" aria-hidden="true"></span>
+   </button>`;
+ }).join('')}
+ </div></section>
+ <section class="journal-panel" aria-labelledby="journal-title"><h2 id="journal-title" class="section-heading">Отчёты</h2>
+ <details class="filter-panel"><summary>Фильтры журнала</summary><div class="control-grid filters">
  <label>Кран<select id="filterCrane"><option value="">Все краны</option>${TO1_CRANES.map((v,i)=>`<option value="${i}">${esc(v)}</option>`).join('')}</select></label>
  <label>Дата<input id="filterDate" type="date"></label>
- <label>Инвентарный номер<input id="filterNumber" type="search" placeholder="Поиск по номеру"></label></div>
- <div class="journal-columns"><div><h3><span class="dot dot-draft" aria-hidden="true"></span> Незавершённые отчёты</h3><div id="drafts" class="report-list"></div></div>
- <div><h3><span class="dot dot-done" aria-hidden="true"></span> Завершённые отчёты</h3><div id="completed" class="report-list"></div></div></div></section>
- <section class="panel utility-panel"><div class="section-label"><span class="tag-number">03</span> ДАННЫЕ УСТРОЙСТВА</div><h2>Резервные копии</h2><div class="controls">
+ <label>Инвентарный номер<input id="filterNumber" type="search" placeholder="Поиск по номеру"></label></div></details>
+ <div class="journal-columns"><div><h3 class="group-title">Черновики</h3><div id="drafts" class="report-list"></div></div>
+ <div><h3 class="group-title">Завершённые</h3><div id="completed" class="report-list"></div></div></div></section>
+ <section class="utility-panel"><h2 class="group-title">Резервные копии</h2><div class="inset-list utility-list">
  <button id="backup-export" class="secondary">Скачать резервную копию</button>
  <label class="button secondary">Проверить и восстановить копию<input id="backup-import" type="file" accept=".json,application/json" hidden></label>
  <button id="backup-rollback" class="secondary">Отменить восстановление</button></div>
  <p class="subtle">Копия содержит фотографии, ФИО и подписи. Храните её отдельно и не отправляйте посторонним.</p></section>
- <section class="panel help-panel"><details><summary>Как установить на iPhone и работать без интернета</summary>
+ <section class="help-panel"><details><summary>Как установить на iPhone и работать без интернета</summary>
  <ol><li>Откройте страницу в Safari, не во встроенном браузере мессенджера.</li>
  <li>В меню «Поделиться» выберите «На экран Домой». Если есть переключатель «Открывать как веб‑приложение», включите его.</li>
  <li>Первый раз откройте с иконки при наличии интернета. Дождитесь «Приложение готово к работе без интернета» и сделайте пробный запуск в авиарежиме.</li>
@@ -92,10 +90,10 @@ async function refreshHome(){
  for(const [key,element] of Object.entries({crane:'filterCrane',date:'filterDate',number:'filterNumber'})){
   $(element).value=filter[key];$(element).addEventListener('input',()=>{filter[key]=$(element).value;listCards()});
  }
- $('newReport').onclick=()=>run(async()=>{
-  const r=blank(Number($('newCrane').value));
-  current=await TO1Store.put(r);mutation++;step=0;msg('Новый черновик сохранён');render();
- });
+ app.querySelectorAll('[data-new-crane]').forEach(button=>button.onclick=()=>run(async()=>{
+  const r=blank(Number(button.dataset.newCrane));
+  current=await TO1Store.put(r);mutation++;msg('Новый черновик сохранён');go(0);
+ }));
  $('backup-export').onclick=()=>run(()=>exportBackup());
  $('backup-import').onchange=e=>{const f=e.target.files?.[0];e.target.value='';if(f)void run(()=>inspectBackup(f));};
  $('backup-rollback').onclick=()=>run(async()=>{
@@ -109,7 +107,7 @@ function listCards(){
  const filtered=journal.filter(r=>(filter.crane===''||Number(filter.crane)===r.crane)&&(!filter.date||r.fields.date===filter.date)&&(!filter.number||String(r.fields.number||'').toLowerCase().includes(filter.number.trim().toLowerCase())));
  for(const [state,key] of [['draft','drafts'],['completed','completed']]){
   const rows=filtered.filter(r=>r.state===state).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
-  $(key).innerHTML=rows.length?rows.map(r=>`<div class="report-card"><button class="report-link" data-open="${esc(r.id)}"><span><strong>${esc(TO1_CRANES[r.crane])}</strong><small>${esc(r.fields.number||'без номера')} · ${esc(fmt(r.fields.date)||'без даты')}</small></span><span class="card-arrow" aria-hidden="true">→</span></button><small class="record-status ${state}">${state==='draft'?`${r.items.filter(x=>x.status).length}/8 заполнено`:'Завершён'} · ревизия ${r.revision}</small></div>`).join(''):'<p class="empty-state">Нет отчётов.</p>';
+  $(key).innerHTML=rows.length?rows.map(r=>`<div class="report-card"><button class="report-link" data-open="${esc(r.id)}"><span><strong>${esc(TO1_CRANES[r.crane])}</strong><small>${esc(r.fields.number||'без номера')} · ${esc(fmt(r.fields.date)||'без даты')}</small></span><span class="chevron" aria-hidden="true"></span></button><small class="record-status ${state}">${state==='draft'?`${r.items.filter(x=>x.status).length}/8 заполнено`:'Завершён'} · ревизия ${r.revision}</small></div>`).join(''):'<p class="empty-state">Нет отчётов.</p>';
  }
  app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>run(async()=>{
   current=await TO1Store.get(b.dataset.open);if(!current)throw Error('Отчёт не найден');
@@ -144,9 +142,9 @@ function render(){
  clearURLs();
  if(!current)return;
  const r=current, title=TO1_CRANES[r.crane], complete=r.state==='completed';
- app.innerHTML=`<section class="report-hero"><div class="report-headbar"><button id="home" class="secondary"><span aria-hidden="true">←</span> Все отчёты</button><span class="badge ${complete?'done':'draft'}">${complete?'Завершён':'Черновик'}</span></div>
- <div class="kicker"><span class="kicker-rule"></span> КАРТА ОБСЛУЖИВАНИЯ</div>
- <h1 id="report-title">${esc(title)}</h1><p class="report-meta">${esc(r.fields.number||'Без номера')} · Ревизия ${r.revision}</p>
+ app.innerHTML=`<section class="report-hero">
+ <div class="report-headbar"><button id="home" class="back-link"><span class="chevron" aria-hidden="true"></span> Краны</button><span class="report-state">${complete?'Завершён':'Черновик'}</span></div>
+ <h1 id="report-title">${esc(title)}</h1><p class="report-meta">${esc(r.fields.number||'Без номера')}${r.revision>1?' · Ревизия '+r.revision:''}</p>
  ${!complete?`<div class="steps-label"><span>${step===0?'Реквизиты':step===9?'Итог и подписи':'Операция '+step+' из 8'}</span><b>Шаг ${step+1} из 10</b></div><progress aria-label="Прогресс заполнения" max="10" value="${step+1}"></progress>`:''}</section><section class="panel form-panel" id="body-panel"></section>`;
  $('home').onclick=()=>void run(refreshHome,{flush:true});
  const box=$('body-panel');
@@ -189,7 +187,7 @@ function render(){
   box.innerHTML=`<h2>Итог ТО и подписи</h2><label>Итог ТО<textarea id="result" placeholder="Введите фактический итог">${esc(r.result)}</textarea></label>
   <p class="subtle">Подписывайте после заполнения. Изменение данных сбрасывает обе подписи.</p>
   <div id="signature-controls"></div><div id="missing" aria-live="polite"></div>
-  <button id="finalize" class="accent">Завершить ТО</button>
+  <button id="finalize">Завершить ТО</button>
   <p class="subtle">До завершения PDF будет помечен «ЧЕРНОВИК».</p>${pdfControls()}`;
   $('result').oninput=e=>{r.result=e.target.value;invalidate();mark();showSignatures();updateMissing()};
   showSignatures();updateMissing();bindPDF();
@@ -202,7 +200,7 @@ function render(){
     mutation++;msg('Завершённый отчёт сохранён');render();
   },{flush:true});
  }
- box.insertAdjacentHTML('beforeend',`<div class="controls form-nav"><button id="back" class="secondary">${step?'Назад':'К журналу'}</button>${step<9?'<button id="next" class="accent">Далее <span aria-hidden="true">→</span></button>':''}</div>`);
+ box.insertAdjacentHTML('beforeend',`<div class="controls form-nav"><button id="back" class="secondary">${step?'Назад':'К журналу'}</button>${step<9?'<button id="next">Далее</button>':''}</div>`);
  $('back').onclick=()=>void run(async()=>{if(step)go(step-1);else await refreshHome()},{flush:true});
  if($('next'))$('next').onclick=()=>void run(()=>go(step+1),{flush:true});
 }
