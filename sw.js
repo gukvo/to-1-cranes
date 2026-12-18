@@ -1,5 +1,5 @@
 'use strict';
-const CACHE='to1-v4-rc3-design';
+const CACHE='to1-v4-rc4-list';
 const ASSETS=['./','./index.html','./style.css','./data.js','./app.js','./store.js','./pdf.js','./preview.js','./manifest.webmanifest','./icon-192.png','./icon-512.png','./vendor/jspdf.umd.min.js','./vendor/LiberationSans-Regular.ttf','./vendor/LiberationSans-Bold.ttf','./vendor/pdf-preview.min.mjs','./vendor/pdf-preview.worker.min.mjs'];
 const scope=new URL(self.registration.scope);
 const ownedURLs=new Set(ASSETS.map(path=>new URL(path,scope).href));
