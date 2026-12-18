@@ -2,8 +2,8 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#145b91">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111d2a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="description" content="Карты ТО‑1 для электромехаников. Данные хранятся на устройстве.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob: data:; frame-src blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
@@ -19,7 +19,12 @@
 <script defer src="./app.js"></script>
 </head>
 <body>
-<header><div class="bar"><a href="./" aria-label="Главная ТО-1">ТО-1 <span>Краны</span></a><small>v4</small></div></header>
+<header class="masthead"><div class="bar">
+<a class="brand" href="./" aria-label="Главная ТО-1">
+ <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M5 6h22M8 6v5m16-5v5m-14 0h12v4H10zm6 4v6a3.5 3.5 0 1 1-3.5 3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+ <span class="brand-copy"><strong>ТО‑1 Краны</strong><small>Полевой журнал</small></span>
+</a><span class="edition">ТО-1 <b>·</b> v4</span>
+</div></header>
 <div class="statusbar"><span id="offline-state" role="status">Проверка автономной работы…</span><span id="save-state" role="status"></span><button id="apply-update" hidden>Доступно обновление</button></div>
 <div id="warning" class="warning" hidden role="alert"><span id="warning-text"></span><button id="retry-save">Повторить запись</button><button id="rescue-backup">Спасти в резервную копию</button></div>
 <main id="app" aria-busy="true"><p>Загрузка журнала ТО…</p></main>
