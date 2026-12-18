@@ -25,6 +25,12 @@
 <div class="statusbar"><span id="offline-state" role="status">Проверка автономной работы…</span><span id="save-state" role="status"></span><button id="apply-update" hidden>Доступно обновление</button></div>
 <div id="warning" class="warning" hidden role="alert"><span id="warning-text"></span><button id="retry-save">Повторить запись</button><button id="rescue-backup">Спасти в резервную копию</button></div>
 <main id="app" aria-busy="true"><p>Загрузка журнала ТО…</p></main>
+<dialog id="webcam-dialog" aria-labelledby="webcam-heading">
+<h2 id="webcam-heading">Камера</h2>
+<p id="webcam-status" role="status"></p>
+<video id="webcam-video" autoplay muted playsinline hidden aria-label="Предпросмотр камеры"></video>
+<div class="controls"><button id="webcam-shot" type="button" disabled>Сделать снимок</button><button id="webcam-close" type="button" class="secondary">Закрыть</button></div>
+</dialog>
 <dialog id="sign-dialog">
 <h2 id="sign-heading">Личная подпись</h2><p>Распишитесь пальцем в белом поле.</p>
 <canvas id="sign-canvas" width="960" height="320" aria-label="Поле рукописной подписи"></canvas>

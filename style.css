@@ -127,3 +127,5 @@ canvas{display:block;touch-action:none;width:100%;height:auto;aspect-ratio:3/1;b
 .photo-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
 .photo-picker:focus-within{outline:3px solid #0061ce;outline-offset:2px}
 .photo-picker:has(input:disabled){opacity:.55;cursor:wait}
+
+#webcam-video{width:100%;max-height:55vh;object-fit:contain;background:#141417;border-radius:.57rem;margin:0 0 .6rem}
