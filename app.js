@@ -75,13 +75,14 @@ async function refreshHome(){
  <label>Кран<select id="filterCrane"><option value="">Все краны</option>${TO1_CRANES.map((v,i)=>`<option value="${i}">${esc(v)}</option>`).join('')}</select></label>
  <label>Дата<input id="filterDate" type="date"></label>
  <label>Инвентарный номер<input id="filterNumber" type="search" placeholder="Поиск по номеру"></label></div></details>
- <div class="controls"><button type="button" class="secondary" id="open-drafts" aria-haspopup="dialog">Незавершённые ТО</button></div>
+ <div class="controls"><button type="button" class="secondary" id="open-journal" aria-haspopup="dialog">Открыть журнал</button></div>
  <h3 class="group-title">Завершённые</h3><div id="completed" class="report-list"></div>
  </section>
- <dialog id="drafts-dialog" aria-labelledby="drafts-heading">
- <h2 id="drafts-heading">Черновики</h2>
- <button type="button" class="secondary" id="close-drafts" autofocus>Закрыть</button>
- <div id="drafts" class="report-list"></div>
+ <dialog id="journal-dialog" aria-labelledby="journal-heading">
+ <h2 id="journal-heading">Журнал ТО</h2>
+ <button type="button" class="secondary" id="close-journal" autofocus>Закрыть</button>
+ <h3 class="group-title">Завершённые</h3><div id="journal-completed" class="report-list"></div>
+ <h3 class="group-title">Черновики</h3><div id="drafts" class="report-list"></div>
  </dialog>
  <section class="utility-panel"><h2 class="group-title">Резервные копии</h2><div class="inset-list utility-list">
  <button id="backup-export" class="secondary">Скачать резервную копию</button>
@@ -100,8 +101,8 @@ async function refreshHome(){
   const r=blank(Number(button.dataset.newCrane));
   current=await TO1Store.put(r);mutation++;msg('Новый черновик сохранён');go(0);
  }));
- $('open-drafts').onclick=()=>$('drafts-dialog').showModal();
- $('close-drafts').onclick=()=>$('drafts-dialog').close();
+ $('open-journal').onclick=()=>$('journal-dialog').showModal();
+ $('close-journal').onclick=()=>$('journal-dialog').close();
  $('backup-export').onclick=()=>run(()=>exportBackup());
  $('backup-import').onchange=e=>{const f=e.target.files?.[0];e.target.value='';if(f)void run(()=>inspectBackup(f));};
  $('backup-rollback').onclick=()=>run(async()=>{
@@ -113,14 +114,14 @@ async function refreshHome(){
 }
 function listCards(){
  const filtered=journal.filter(r=>(filter.crane===''||Number(filter.crane)===r.crane)&&(!filter.date||r.fields.date===filter.date)&&(!filter.number||String(r.fields.number||'').toLowerCase().includes(filter.number.trim().toLowerCase())));
- for(const [state,key] of [['draft','drafts'],['completed','completed']]){
+ for(const [state,key] of [['draft','drafts'],['completed','completed'],['completed','journal-completed']]){
   const rows=filtered.filter(r=>r.state===state).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   $(key).innerHTML=rows.length?rows.map(r=>`<div class="report-card"><button class="report-link" data-open="${esc(r.id)}"><span><strong>${esc(TO1_CRANES[r.crane])}</strong><small>${esc(r.fields.number||'без номера')} · ${esc(fmt(r.fields.date)||'без даты')}</small></span><span class="chevron" aria-hidden="true"></span></button><small class="record-status ${state}">${state==='draft'?`${r.items.filter(x=>x.status).length}/8 заполнено`:'Завершён'} · ревизия ${r.revision}</small></div>`).join(''):'<p class="empty-state">Нет отчётов.</p>';
  }
  app.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>run(async()=>{
   current=await TO1Store.get(b.dataset.open);if(!current)throw Error('Отчёт не найден');
   pending=false;storageBanner(null);mutation++;step=current.state==='completed'?9:0;
-  if($('drafts-dialog').open)$('drafts-dialog').close();
+  if($('journal-dialog').open)$('journal-dialog').close();
   render();
  }));
 }
