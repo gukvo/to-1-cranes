@@ -50,6 +50,11 @@
     const left = 25, column2 = 210, column3 = 552, right = width - 25;
     const head = 66, content = 94, last = 496, end = 539;
     const lineHeight = 13;
+    const oneLine = value => neat(value).replace(/\s+/gu, ' ').trim();
+    const reportDate = oneLine(dateText(fields.date)) || 'не указана';
+    const inventory = oneLine(fields.number) || 'не указан';
+    const reference = oneLine(report.id) || 'не указан';
+    const revision = Number.isSafeInteger(report.revision) && report.revision > 0 ? report.revision : 1;
     await WAIT();
     onProgress('Подготовка формы PDF…');
     for (const [filename, style, base64] of await loadFonts()) {
@@ -97,6 +102,27 @@
         type(11, 'bold', [135, 20, 30]);
         draw('ЧЕРНОВИК', right, 37, { align: 'right' });
       }
+    }
+    // An appendix can be printed or shared on its own. Identify its source ТО
+    // without making long inventory fields overlap the page header.
+    function appendixIdentity() {
+      const label = 'Инв. №: ';
+      const suffix = '… [см. реквизиты]';
+      // Keep the date visible even if the inventory field contains a very long value.
+      const date = `Дата проверки: ${reportDate}`;
+      type(9);
+      const available = right - left - doc.getTextWidth(date) - 16;
+      let serial = inventory;
+      if (doc.getTextWidth(label + serial) > available) {
+        serial = '';
+        for (const glyph of inventory) {
+          if (doc.getTextWidth(label + serial + glyph + suffix) > available) break;
+          serial += glyph;
+        }
+        serial += suffix;
+      }
+      draw(label + serial, left, 55);
+      draw(date, right, 55, { align: 'right' });
     }
     function foot() {
       const standard = 'Проект бланка: перечень и периодичность сверить с РЭ изготовителя и утверждённым регламентом конкретного крана.\n' +
@@ -178,6 +204,7 @@
     function appendix(n) {
       doc.addPage();
       pageHeading(`КАРТА ТО-1. ${title} — продолжение ${n}`);
+      appendixIdentity();
       outline(left, head, right - left, 26);
       rule(column2, head, column2, head + 26);
       rule(column3, head, column3, head + 26);
@@ -219,11 +246,12 @@
         await WAIT();
         doc.addPage();
         pageHeading(`ПРИЛОЖЕНИЕ. ФОТООТЧЁТ — ${title}`);
+        appendixIdentity();
         type(11, 'bold');
-        draw(`Операция № ${operation + 1}, фото № ${photo + 1} (всего в отчёте: ${count})`, left, 61);
+        draw(`Операция № ${operation + 1}, фото № ${photo + 1} (всего в отчёте: ${count})`, left, 76);
         const task = wrap(tasks[operation], right - left);
-        drawLines(task, left, 81);
-        const imageY = 90 + task.length * lineHeight;
+        drawLines(task, left, 95);
+        const imageY = 104 + task.length * lineHeight;
         await placeImage(entry.blob, left, imageY, right - left, end - imageY, `photo-${copied}`, `операция ${operation + 1}, фото ${photo + 1}`);
         copied++;
       }
@@ -231,8 +259,15 @@
     const pages = doc.getNumberOfPages();
     for (let page = 1; page <= pages; page++) {
       doc.setPage(page);
+      const pageNumber = `Страница ${page} из ${pages}`;
+      const reportLine = `ID отчёта: ${reference}   Ревизия ${revision}`;
       type(8);
-      draw(`Страница ${page} из ${pages}`, right, height - 16, { align: 'right' });
+      const idWidth = right - left - doc.getTextWidth(pageNumber) - 16;
+      const fullWidth = doc.getTextWidth(reportLine);
+      type(Math.min(8, 8 * idWidth / fullWidth));
+      draw(reportLine, left, height - 16);
+      type(8);
+      draw(pageNumber, right, height - 16, { align: 'right' });
     }
     onProgress('Сохранение файла PDF…');
     await WAIT();
